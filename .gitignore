@@ -1,0 +1,16 @@
+.build/
+/downloads/
+/tools/.venv/
+/xtool/
+/Harness/.build/
+*.ipa
+
+# Personal decision logs (contain typed text)
+*.log
+*.jsonl
+# Model weights: 135 MB, over GitHub's 100 MB limit. Rebuild with tools/convert_model.py
+# (see README, "Rebuilding the generated resources").
+/Sources/SwipeKeyboardExtension/Resources/model.bin
+# Debug symbols of past builds (for tools/symbolize.py); kept locally only.
+/tools/dsyms/
+__pycache__/

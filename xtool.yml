@@ -1,0 +1,10 @@
+version: 1
+bundleID: dev.swipelm.SwipeKeyboard
+product: SwipeKeyboard
+infoPath: Support/App-Info.plist
+# One shared app group, so the keyboard can hand its decision log to the app as a file.
+entitlementsPath: Support/App.entitlements
+extensions:
+  - product: SwipeKeyboardExtension
+    infoPath: Support/Keyboard-Info.plist
+    entitlementsPath: Support/Keyboard.entitlements
