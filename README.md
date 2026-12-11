@@ -47,7 +47,9 @@ visible name is "Intent".
    actually end up with.
 6. **Score.** A weighted sum of the features above (shape, LLM, frequency, offensive,
    abbreviation, timing, double letter, retry, personal word and pair). The weights are
-   tuned on the phone (see Learning).
+   tuned on the phone (see Learning). Two optional signals start switched off, and tuning
+   turns them on only if your swipes support them: the LLM counting for less when there's
+   little text before the cursor, and the shape counting for more on a slow, careful swipe.
 7. **Previous-word fix.** Once the current word is ranked, the previous and current words
    are also scored as pairs. If a different previous word is far likelier together with
    the new one, and was already a close second, it's swapped in ("fall me" → "call me").

@@ -18,6 +18,11 @@ if mode == "pack" {
     exit(0)
 }
 // TXT=1: build the tables from the .txt sources instead of mapping the .bin files.
+// OPENING="context|lead": what the LLM reads before the first word of a text (\n = newline).
+if let o = ProcessInfo.processInfo.environment["OPENING"] {
+    let p = o.replacingOccurrences(of: "\\n", with: "\n").split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+    LanguageScorer.opening = (p[0], p.count > 1 ? p[1] : "")
+}
 if ProcessInfo.processInfo.environment["TXT"] == "1" { Lexicon.usePacked = false; Tokenizer.usePacked = false }
 let tok = try Tokenizer(path: res + "/tokenizer.txt")
 if let r = ProcessInfo.processInfo.environment["REACH"] {
@@ -345,13 +350,12 @@ if mode == "fitcv" {
         evaluate("phone's weights", base, fitIt: false)
         phoneW = nil
     }
-    evaluate("fit, old features", base, fitIt: true)
-    evaluate("fit + long", base.union([8]), fitIt: true)
-    evaluate("fit + clear", base.union([9]), fitIt: true)
-    evaluate("fit + long + clear", base.union([8, 9]), fitIt: true)
-    evaluate("fit + mine", base.union([10, 11]), fitIt: true)
-    evaluate("fit + long + mine", base.union([8, 10, 11]), fitIt: true)
-    evaluate("fit + all", base.union([8, 9, 10, 11]), fitIt: true)
+    let cur = base.union([8, 9, 10, 11])
+    evaluate("defaults, all", Set(0..<ScoreWeights.count), fitIt: false)
+    evaluate("fit, current features", cur, fitIt: true)
+    evaluate("fit + llm·few", cur.union([12]), fitIt: true)
+    evaluate("fit + slow", cur.union([13]), fitIt: true)
+    evaluate("fit + both", cur.union([12, 13]), fitIt: true)
     exit(0)
 }
 
@@ -878,7 +882,7 @@ if mode == "calib" {
                     let r = engine.rerank(input, before: before, capitalize: before.isEmpty)
                     if shifted, r.count > 1 {
                         // A different "user": prefers shape and frequency, trusts context less.
-                        let truth = ScoreWeights(v: [1.6, 0.25, 0.8, -0.2, -1.0, 0.6, 1.5, 0.3, 0, 0, 0, 0])
+                        let truth = ScoreWeights(v: [1.6, 0.25, 0.8, -0.2, -1.0, 0.6, 1.5, 0.3, 0, 0, 0, 0, 0, 0])
                         let noisy = r.map { truth.dot($0.features) + 0.3 * rng.gauss() }
                         let y = noisy.indices.max { noisy[$0] < noisy[$1] }!
                         let right = y == 0

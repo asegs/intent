@@ -34,9 +34,14 @@ public final class LanguageScorer {
     /// Split "text before the word" into the model context and the prefix the word
     /// should carry (a leading space if the text ends with one).
     static func split(_ before: String) -> (context: String, lead: String) {
+        if before.allSatisfy(\.isWhitespace), let o = opening { return o }
         if before.hasSuffix(" ") { return (String(before.dropLast()), " ") }
         return (before, "")
     }
+
+    /// What the model reads before the first word of a text (nil: nothing but the start
+    /// token, which makes it guess how a web page starts rather than a message).
+    public static var opening: (context: String, lead: String)? = nil
 
     /// Feed `context` to the model (incrementally) and keep the next-token distribution.
     public func prepare(context: String) {
@@ -248,6 +253,12 @@ public struct SwipeInput {
     public var lengthTrust = 0.0
     /// How clearly the best shape beat the runner-up: 0 (a tie) up to 1 (≥ 3 shape units).
     public var clearness = 0.0
+    /// How little the LLM has to go on: 1 with no text before the cursor, down to 0 from
+    /// 4 words on.
+    public var fewWords = 0.0
+    /// How slow the swipe was: 0 at a typical speed or faster, 1 at half of it or slower
+    /// (0 without timestamps).
+    public var slowness = 0.0
     /// The previous word (for the personal word-pair counts); "" at a sentence start.
     public var prev = ""
     /// entry index -> personal (word, word-pair) features
@@ -391,9 +402,26 @@ public final class SwipeEngine {
 
     static func featureVector(shape: Double, lm: Double?, prior: Double, offensive: Bool, abbreviation: Bool,
                               timing: Double, doubles: Double, retry: Bool = false, lengthTrust: Double = 0,
-                              clearness: Double = 0, mine: Double = 0, minePair: Double = 0) -> [Double] {
+                              clearness: Double = 0, mine: Double = 0, minePair: Double = 0,
+                              fewWords: Double = 0, slowness: Double = 0) -> [Double] {
         [shape, lm ?? 0, prior, offensive ? 1 : 0, abbreviation ? 1 : 0, timing, doubles, retry ? shape : 0,
-         lengthTrust * shape, clearness * shape, mine, minePair]
+         lengthTrust * shape, clearness * shape, mine, minePair, fewWords * (lm ?? 0), slowness * shape]
+    }
+
+    /// Typical swipe speed (key widths per second): the median of real logs was about 30.
+    static let typicalSpeed = 30.0
+
+    /// See `SwipeInput.fewWords`.
+    static func fewWords(_ before: String) -> Double {
+        let n = before.split(whereSeparator: { $0.isWhitespace }).count
+        return max(0, 1 - Double(n) / 4)
+    }
+
+    /// See `SwipeInput.slowness`. `length` in key widths, `duration` in seconds.
+    static func slowness(length: Double, duration: Double) -> Double {
+        guard duration > 0.02 else { return 0 }
+        let speed = length / duration
+        return min(1, max(0, (typicalSpeed - speed) / (typicalSpeed / 2)))
     }
 
     private var _personal = PersonalModel()
@@ -411,7 +439,8 @@ public final class SwipeEngine {
         let (mu, mp) = input.personal[c.entry] ?? (0, 0)
         let f = Self.featureVector(shape: c.shapeScore, lm: lmFeature, prior: prior, offensive: c.offensive,
                                    abbreviation: c.abbreviation, timing: tm, doubles: db, retry: !input.avoid.isEmpty,
-                                   lengthTrust: input.lengthTrust, clearness: input.clearness, mine: mu, minePair: mp)
+                                   lengthTrust: input.lengthTrust, clearness: input.clearness, mine: mu, minePair: mp,
+                                   fewWords: input.fewWords, slowness: input.slowness)
         let retry = input.avoid.contains(c.word.lowercased()) ? retryPenalty : 0
         let penalty = -(w.offensive * f[3] + w.abbreviation * f[4]) + retry
         return RankedWord(word: word, total: w.dot(f) - retry, shape: c.shapeScore, lm: lm, prior: prior, penalty: penalty,
@@ -470,6 +499,10 @@ public final class SwipeEngine {
         }
         var input = SwipeInput(candidates: cands, timing: timing, timingFeatures: tf, avoid: avoid)
         input.lengthTrust = min(1, max(0, (length - 3) / 12))
+        input.fewWords = Self.fewWords(before)
+        if let times, times.count == path.count, let a = times.first, let z = times.last {
+            input.slowness = Self.slowness(length: length, duration: z - a)
+        }
         input.prev = prev
         input.personal = pf
         return input
@@ -515,6 +548,8 @@ public final class SwipeEngine {
                              timingFeatures: input.timingFeatures.merging(more.timingFeatures) { a, _ in a }, avoid: input.avoid)
         out.lengthTrust = input.lengthTrust
         out.clearness = input.clearness   // still about the decoder's own candidates
+        out.fewWords = input.fewWords
+        out.slowness = input.slowness
         out.prev = input.prev
         let pm = personal
         out.personal = input.personal

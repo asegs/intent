@@ -3,7 +3,7 @@ import Foundation
 /// The scoring weights: every candidate's total is `dot(weights, features)`.
 public struct ScoreWeights: Equatable, Codable {
     public static let names = ["swipe", "llm", "freq", "offensive", "abbrev", "timing", "double", "retry",
-                               "long", "clear", "mine", "mine2"]
+                               "long", "clear", "mine", "mine2", "llm·few", "slow"]
     public static let count = names.count
 
     /// Hand-tuned defaults (synthetic swipes + early real use). Feature order:
@@ -13,7 +13,11 @@ public struct ScoreWeights: Equatable, Codable {
     /// long / clear: extra shape trust on long swipes / clear shape wins (start at 0: the
     /// real logs didn't support either yet, tuning can still find them). mine / mine2: the
     /// personal word and word-pair counts (log scale), started below what the logs fitted.
-    public static let defaults = ScoreWeights(v: [1.0, 0.6, 0.5, -0.5, -1.5, 0.6, 1.5, 0.3, 0, 0, 0.3, 0.2])
+    /// llm·few: the LLM score again, scaled by how little text there is before the cursor
+    /// (1 with none, 0 from 4 words on), so the LLM can count for less when it knows little.
+    /// slow: the shape score again, scaled by how slow the swipe was (0 at a typical speed,
+    /// 1 at half of it): a slow swipe is a careful one.
+    public static let defaults = ScoreWeights(v: [1.0, 0.6, 0.5, -0.5, -1.5, 0.6, 1.5, 0.3, 0, 0, 0.3, 0.2, 0, 0])
 
     public var v: [Double]
     public init(v: [Double]) { precondition(v.count == Self.count); self.v = v }
@@ -60,9 +64,11 @@ public struct TrainingExample: Codable {
 /// prior so a handful of examples can only nudge things and hundreds can move them a lot.
 public enum Calibrator {
     /// Prior width per weight: how far it can drift with strong evidence.
-    static let priorSigma: [Double] = [0.35, 0.3, 0.3, 0.5, 0.8, 0.5, 0.8, 0.4, 0.5, 0.5, 0.5, 0.5]
-    /// Weights that must stay positive (the signals themselves), and their floor.
-    static let floor: [Double?] = [0.1, 0.05, 0.05, nil, nil, 0, 0, -0.5, -0.5, -0.5, 0, 0]
+    /// (One entry per feature, in `ScoreWeights.names` order: a missing one would crash the fit.)
+    static let priorSigma: [Double] = [0.35, 0.3, 0.3, 0.5, 0.8, 0.5, 0.8, 0.4, 0.5, 0.5, 0.5, 0.5, 0.4, 0.5]
+    /// Weights that must stay positive (the signals themselves), and their floor. llm·few
+    /// can take back at most 0.5 of the LLM's weight when there's no text before the cursor.
+    static let floor: [Double?] = [0.1, 0.05, 0.05, nil, nil, 0, 0, -0.5, -0.5, -0.5, 0, 0, -0.5, -0.5]
 
     public struct Fit {
         public let weights: ScoreWeights
@@ -76,6 +82,7 @@ public enum Calibrator {
 
     public static func fit(_ data: [TrainingExample], from start: ScoreWeights = .defaults) -> Fit {
         let d = ScoreWeights.count
+        precondition(priorSigma.count == d && floor.count == d, "Calibrator: one prior and floor per feature")
         let mu = ScoreWeights.defaults.v
         var w = start.v
         // Examples stored before a feature existed get 0 for it (it was off for them).
