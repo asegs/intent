@@ -17,9 +17,10 @@ final class SettingsPanel: UIView {
     var onSaveLog: (() -> Void)?
     var onRemoveUserWord: ((String) -> Void)?
     var onUnblock: ((String) -> Void)?
-    /// Start linking: with a word (from Your words) or nil (type both words).
-    var onStartLink: ((String?) -> Void)?
-    var onUnlink: (([String]) -> Void)?
+    /// Start linking two words typed in the bar.
+    var onStartLink: (() -> Void)?
+    /// Open the card listing the equivalents linked to a word.
+    var onEditLinks: ((String) -> Void)?
     var onUnblockAll: (() -> Void)?
     var onClearWord: ((String) -> Void)?
     var onClearAll: (() -> Void)?
@@ -133,8 +134,8 @@ final class SettingsPanel: UIView {
         // Linked words
         linksHeader.font = .systemFont(ofSize: 13, weight: .semibold)
         labels.append(linksHeader)
-        stack.addArrangedSubview(row([linksHeader, UIView(), button("Link two words…") { [weak self] in self?.onStartLink?(nil) }]))
-        stack.addArrangedSubview(label("Words that mean the same to you, like OK and ok, or gonna and going to. When one is a candidate, the language model counts all its spellings together, and it gets the best frequency and usage among them. It still types the word you swiped.", size: 11, faint: true))
+        stack.addArrangedSubview(row([linksHeader, UIView(), button("Link two words…") { [weak self] in self?.onStartLink?() }]))
+        stack.addArrangedSubview(label("Words that mean the same to you, like OK and ok, gonna and going to, or brb and be right back. When one is a candidate, the language model counts all its equivalents together, and it gets the best frequency and usage among them. It still types the word you swiped.", size: 11, faint: true))
         linksStack.axis = .vertical
         linksStack.spacing = 2
         stack.addArrangedSubview(linksStack)
@@ -226,7 +227,7 @@ final class SettingsPanel: UIView {
 
     func set(personal: String) { personalStatus.text = personal; setNeedsLayout() }
 
-    func set(userWords: [String]) {
+    func set(userWords: [String], links: [[String]] = []) {
         labels.removeAll { $0.isDescendant(of: userStack) }
         userStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         userHeader.text = "Your words (\(userWords.count))"
@@ -235,8 +236,11 @@ final class SettingsPanel: UIView {
             let x = button("Remove") { [weak self] in
                 self?.confirm("Remove “\(w)” from your words? It won't be swipeable any more.", "Remove") { self?.onRemoveUserWord?(w) }
             }
-            let l = button("Link…") { [weak self] in self?.onStartLink?(w) }
-            userStack.addArrangedSubview(row([label(w, size: 13), UIView(), l, x]))
+            let l = button("Link…") { [weak self] in self?.onEditLinks?(w) }
+            // Show what it's linked to, if anything: "brb ≡ be right back".
+            let g = links.first { $0.contains(w) } ?? []
+            let name = g.count > 1 ? ([w] + g.filter { $0 != w }).joined(separator: " ≡ ") : w
+            userStack.addArrangedSubview(row([label(name, size: 13), UIView(), l, x]))
         }
         setNeedsLayout()
     }
@@ -247,9 +251,7 @@ final class SettingsPanel: UIView {
         linksHeader.text = "Linked words (\(links.count))"
         if links.isEmpty { linksStack.addArrangedSubview(label("none yet", size: 12, faint: true)) }
         for g in links.reversed() {
-            let x = button("Unlink") { [weak self] in
-                self?.confirm("Unlink \(g.joined(separator: " ≡ "))?", "Unlink") { self?.onUnlink?(g) }
-            }
+            let x = button("Edit…") { [weak self] in self?.onEditLinks?(g[0]) }
             linksStack.addArrangedSubview(row([label(g.joined(separator: " ≡ "), size: 13), UIView(), x]))
         }
         setNeedsLayout()

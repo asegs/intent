@@ -135,7 +135,7 @@ final class IntentSettings {
         unblock(k)
     }
 
-    /// Groups of spellings that mean the same to the keyboard ("OK", "ok").
+    /// Groups of equivalents: words or phrases that mean the same to the keyboard ("OK", "ok").
     private(set) var links: [[String]] {
         get { (d.array(forKey: "intent.links") as? [[String]]) ?? [] }
         set { d.set(newValue, forKey: "intent.links") }
@@ -153,7 +153,19 @@ final class IntentSettings {
         links = gs
     }
 
-    func unlink(_ group: [String]) { links.removeAll { $0 == group } }
+    /// Every equivalent linked to `word`, itself included (`[word]` if it has no links).
+    func group(of word: String) -> [String] {
+        links.first { $0.contains(word) } ?? links.first { $0.contains { $0.lowercased() == word.lowercased() } } ?? [word]
+    }
+
+    /// Take `word` out of its group (the group goes once fewer than two are left).
+    func removeLink(_ word: String) {
+        var gs = links
+        guard let i = gs.firstIndex(where: { $0.contains(word) }) else { return }
+        gs[i].removeAll { $0 == word }
+        if gs[i].count < 2 { gs.remove(at: i) }
+        links = gs
+    }
 
     func removeUserWord(_ word: String) {
         let k = word.lowercased()

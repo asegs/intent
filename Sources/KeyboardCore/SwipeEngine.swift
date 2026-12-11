@@ -318,26 +318,26 @@ public final class SwipeEngine {
     private var _links: [String: [String]] = [:]
     /// Words the user said mean the same ("OK" ≡ "ok", "gonna" ≡ "going to"): keyed by a
     /// lowercase member, the whole group. A candidate gets the LLM probability of all its
-    /// spellings together, and the best frequency and personal counts among them.
+    /// equivalents together, and the best frequency and personal counts among them.
     public var links: [String: [String]] {
         get { settingsLock.lock(); defer { settingsLock.unlock() }; return _links }
         set { settingsLock.lock(); _links = newValue; settingsLock.unlock() }
     }
 
-    /// Groups as stored (lists of equivalent spellings) -> lookup by lowercase member.
+    /// Groups as stored (lists of equivalents) -> lookup by lowercase member.
     public static func linkIndex(_ groups: [[String]]) -> [String: [String]] {
         var out: [String: [String]] = [:]
         for g in groups where g.count > 1 { for w in g { out[w.lowercased()] = g } }
         return out
     }
 
-    /// The other spellings linked to `word` (not `word` itself).
+    /// The other equivalents linked to `word` (not `word` itself).
     static func alternates(_ word: String, _ links: [String: [String]]) -> [String] {
         guard let g = links[word.lowercased()] else { return [] }
         return g.filter { $0 != word }
     }
 
-    /// LLM scores where each word counts with its linked spellings: ln Σ P(spelling).
+    /// LLM scores where each word counts with its equivalents: ln Σ P(equivalent).
     func linkedScores(_ scorer: LanguageScorer, words: [String], before: String, after: String,
                       capitalize: Bool) -> [Double] {
         let links = self.links
@@ -357,7 +357,7 @@ public final class SwipeEngine {
         }
     }
 
-    /// Frequency prior, the best among the word's linked spellings.
+    /// Frequency prior, the best among the word's equivalents.
     func linkedPrior(_ word: String, _ logPrior: Double, _ b: [String: Double], _ links: [String: [String]]) -> Double {
         var p = Self.boosted(word, logPrior, b)
         for a in Self.alternates(word, links) {
@@ -366,7 +366,7 @@ public final class SwipeEngine {
         return p
     }
 
-    /// Personal-model features, the best among the word's linked spellings.
+    /// Personal-model features, the best among the word's equivalents.
     static func linkedPersonal(_ pm: PersonalModel, _ word: String, prev: String, _ links: [String: [String]]) -> (Double, Double) {
         var (u, b) = pm.features(word, prev: prev)
         for a in alternates(word, links) {

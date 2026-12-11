@@ -985,16 +985,10 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             self.engine?.setUserWords(self.settings.userWords)
             self.engine?.boosts = self.settings.boosts
             self.log.append(["e": "delword", "word": w])
-            self.kb.settingsPanel.set(userWords: self.settings.userWords)
+            self.kb.settingsPanel.set(userWords: self.settings.userWords, links: self.settings.links)
         }
-        p.onStartLink = { [weak self] w in self?.startLink(w) }
-        p.onUnlink = { [weak self] g in
-            guard let self else { return }
-            self.settings.unlink(g)
-            self.engine?.links = SwipeEngine.linkIndex(self.settings.links)
-            self.log.append(["e": "unlink", "words": g])
-            self.kb.settingsPanel.set(links: self.settings.links)
-        }
+        p.onStartLink = { [weak self] in self?.startLink(nil) }
+        p.onEditLinks = { [weak self] w in self?.editLinks(w) }
         p.onUnblock = { [weak self] w in
             guard let self else { return }
             self.settings.unblock(w)
@@ -1040,7 +1034,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             kb.settingsPanel.set(logStatus: "Decision log: \(log.sizeDescription)")
             kb.settingsPanel.set(boosts: settings.boosts)
             kb.settingsPanel.set(blocked: settings.blocked)
-            kb.settingsPanel.set(userWords: settings.userWords)
+            kb.settingsPanel.set(userWords: settings.userWords, links: settings.links)
             kb.settingsPanel.set(links: settings.links)
             kb.settingsPanel.set(personal: personalStatus)
         }
@@ -1067,9 +1061,31 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     // MARK: Linking words
 
     /// Typing the words to link (in the bar, like emoji search): the first word (nil until
-    /// entered, or given from Your words), then the word it means.
+    /// entered, or given by the link card), then its equivalent.
     private struct Linking { var first: String? }
     private var linking: Linking?
+
+    /// The card listing `word`'s equivalents, over the settings panel (opened if needed).
+    private func editLinks(_ word: String) {
+        if !kb.showingSettings { toggleSettings(true) }
+        LinkEditor.show(in: kb.settingsPanel, dark: kb.settingsPanel.dark, word: word, group: settings.group(of: word),
+                        onRemove: { [weak self] w in
+                            guard let self else { return }
+                            let g = self.settings.group(of: w)
+                            self.settings.removeLink(w)
+                            self.linksChanged()
+                            self.log.append(["e": "unlink", "words": [w], "from": g])
+                            self.editLinks(word)
+                        },
+                        onAdd: { [weak self] in self?.startLink(word) })
+    }
+
+    /// After links change: hand them to the engine and refresh the settings lists.
+    private func linksChanged() {
+        engine?.links = SwipeEngine.linkIndex(settings.links)
+        kb.settingsPanel.set(links: settings.links)
+        kb.settingsPanel.set(userWords: settings.userWords, links: settings.links)
+    }
 
     private func startLink(_ word: String?) {
         toggleSettings(false)
@@ -1079,8 +1095,15 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         kb.emojiResults = []
         kb.layer_ = .letters
         kb.shift = .off
-        kb.info = word == nil ? "type a word, then return · tap the box to cancel"
-                              : "type the word “\(word!)” means the same as, then return · tap the box to cancel"
+        kb.info = word == nil ? "type a word or phrase, then return · tap the box to cancel"
+                              : "type an equivalent of “\(word!)”, then return · tap the box to go back"
+    }
+
+    /// Leave link typing: back to the word's card if there was a word.
+    private func cancelLink() {
+        let back = linking?.first
+        endLink()
+        if let back { editLinks(back) } else { kb.info = "linking cancelled" }
     }
 
     private func endLink() {
@@ -1103,7 +1126,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         case .shift: kb.shift = kb.shift == .off ? .on : .off
         case .globe: advanceToNextInputMode(); return
         case .layer(let l):
-            if l == .emoji { endLink(); kb.info = "linking cancelled"; return }
+            if l == .emoji { cancelLink(); return }
             kb.layer_ = l
             return
         case .returnKey:
@@ -1113,16 +1136,17 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                 linking = Linking(first: w)
                 kb.queryPrompt = "\(w) ≡ "
                 kb.emojiSearchQuery = ""
-                kb.info = "now the word “\(w)” means the same as, then return"
+                kb.info = "now type an equivalent of “\(w)”, then return"
                 return
             }
-            guard w != first else { kb.info = "that's the same word: type a different spelling"; return }
+            guard w != first else { kb.info = "that's the same word: type a different one"; return }
             settings.link(first, w)
-            engine?.links = SwipeEngine.linkIndex(settings.links)
             log.append(["e": "link", "words": [first, w]])
             endLink()
-            kb.info = "linked “\(first)” ≡ “\(w)” · ⚙︎ → Linked words to undo"
             refreshSuggestions()
+            editLinks(first)
+            linksChanged()
+            kb.info = "linked “\(first)” ≡ “\(w)”"
             return
         }
         kb.emojiSearchQuery = t
@@ -1139,7 +1163,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     func keyboardViewDidCancelEmojiSearch(_ v: KeyboardView) {
-        if linking != nil { endLink(); kb.info = "linking cancelled"; return }
+        if linking != nil { cancelLink(); return }
         kb.emojiSearchQuery = nil
         kb.emojiResults = []
         kb.layer_ = .emoji

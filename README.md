@@ -74,7 +74,8 @@ it offers next-word predictions, both ranked with the LLM.
 - **Words.** A word you tap out that isn't in the dictionary is added the second time you
   type it, or the first time if you tap "＋ word". Tapping another suggestion boosts that
   word's frequency.
-- **Linked words.** Spellings that mean the same (OK ≡ ok, gonna ≡ going to) are scored by
+- **Linked words.** Equivalents: words or phrases that mean the same to you (OK ≡ ok, gonna ≡ going to,
+  brb ≡ be right back) are scored by
   the LLM together (summed probability) and share their best frequency and personal
   counts. The keyboard still types what you swiped.
 
