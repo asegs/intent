@@ -38,8 +38,8 @@ struct LayerWeights {
 ///
 /// The weights are mmap'd read-only: those pages are clean and file-backed, so the
 /// kernel can drop and re-read them under pressure, and they are not counted the way
-/// heap allocations are. The dirty memory we own is the KV cache plus small scratch
-/// buffers (about 8 MB at the default context length).
+/// heap allocations are. The dirty memory we own is the KV cache (half precision, up to
+/// ~6 MB at 256 positions) plus scratch buffers while a pass runs.
 ///
 /// Not thread-safe: use from one queue.
 public final class LlamaModel {
@@ -54,8 +54,9 @@ public final class LlamaModel {
     private let layers: [LayerWeights]
     private let finalNorm: UnsafePointer<Float>
 
-    private var kCache: [UnsafeMutablePointer<Float>]
-    private var vCache: [UnsafeMutablePointer<Float>]
+    /// Half precision (2 bytes per value), written and read only by the C kernels.
+    private var kCache: [UnsafeMutableRawPointer]
+    private var vCache: [UnsafeMutableRawPointer]
     /// Number of positions currently held in the KV cache.
     public private(set) var length = 0
 
@@ -114,8 +115,8 @@ public final class LlamaModel {
         layers = ls
         finalNorm = try f32(dim)
 
-        kCache = (0..<nLayers).map { _ in .allocate(capacity: maxSeq * kvDim) }
-        vCache = (0..<nLayers).map { _ in .allocate(capacity: maxSeq * kvDim) }
+        kCache = (0..<nLayers).map { _ in .allocate(byteCount: maxSeq * kvDim * 2, alignment: 16) }
+        vCache = (0..<nLayers).map { _ in .allocate(byteCount: maxSeq * kvDim * 2, alignment: 16) }
         threads = max(1, min(4, ProcessInfo.processInfo.activeProcessorCount))
     }
 
@@ -214,8 +215,8 @@ public final class LlamaModel {
                 let pos = positions[t], slot = length + t
                 rope_apply(q + t * dim, Int32(nHeads), Int32(headDim), Int32(pos), ropeTheta)
                 rope_apply(k + t * kvDim, Int32(nKVHeads), Int32(headDim), Int32(pos), ropeTheta)
-                (kc + slot * kvDim).update(from: k + t * kvDim, count: kvDim)
-                (vc + slot * kvDim).update(from: v + t * kvDim, count: kvDim)
+                kv_store(kc + slot * kvDim * 2, k + t * kvDim, Int32(kvDim))
+                kv_store(vc + slot * kvDim * 2, v + t * kvDim, Int32(kvDim))
             }
             for t in 0..<n {
                 for h in 0..<nHeads {

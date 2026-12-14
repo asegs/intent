@@ -17,9 +17,7 @@ final class SettingsPanel: UIView {
     var onSaveLog: (() -> Void)?
     var onRemoveUserWord: ((String) -> Void)?
     var onUnblock: ((String) -> Void)?
-    /// Start linking two words typed in the bar.
-    var onStartLink: (() -> Void)?
-    /// Open the card listing the equivalents linked to a word.
+    /// Open the card listing the words linked to a word.
     var onEditLinks: ((String) -> Void)?
     var onUnblockAll: (() -> Void)?
     var onClearWord: ((String) -> Void)?
@@ -42,8 +40,6 @@ final class SettingsPanel: UIView {
     private let logStatus = UILabel()
     private let learnedHeader = UILabel()
     private let wordsStack = UIStackView()
-    private let linksStack = UIStackView()
-    private let linksHeader = UILabel()
     private let blockedHeader = UILabel()
     private let userHeader = UILabel()
     private let personalStatus = UILabel()
@@ -127,18 +123,10 @@ final class SettingsPanel: UIView {
         labels.append(userHeader)
         stack.addArrangedSubview(userHeader)
         stack.addArrangedSubview(label("Words you tap out that aren't in the dictionary are added the second time you type them (or right away: tap ＋ in the bar just after typing one). Then they can be swiped.", size: 11, faint: true))
+        stack.addArrangedSubview(label("Link… ties one to dictionary words that mean the same, like brb to “be right back”. The language model knows those far better than a word it has rarely seen, so when yours is a candidate it's scored as all of them together (and gets their frequency if that's higher). It still types the word you swiped.", size: 11, faint: true))
         userStack.axis = .vertical
         userStack.spacing = 2
         stack.addArrangedSubview(userStack)
-
-        // Linked words
-        linksHeader.font = .systemFont(ofSize: 13, weight: .semibold)
-        labels.append(linksHeader)
-        stack.addArrangedSubview(row([linksHeader, UIView(), button("Link two words…") { [weak self] in self?.onStartLink?() }]))
-        stack.addArrangedSubview(label("Words that mean the same to you, like OK and ok, gonna and going to, or brb and be right back. When one is a candidate, the language model counts all its equivalents together, and it gets the best frequency and usage among them. It still types the word you swiped.", size: 11, faint: true))
-        linksStack.axis = .vertical
-        linksStack.spacing = 2
-        stack.addArrangedSubview(linksStack)
 
         // Blocked words
         blockedHeader.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -242,17 +230,12 @@ final class SettingsPanel: UIView {
             let name = g.count > 1 ? ([w] + g.filter { $0 != w }).joined(separator: " ≡ ") : w
             userStack.addArrangedSubview(row([label(name, size: 13), UIView(), l, x]))
         }
-        setNeedsLayout()
-    }
-
-    func set(links: [[String]]) {
-        labels.removeAll { $0.isDescendant(of: linksStack) }
-        linksStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        linksHeader.text = "Linked words (\(links.count))"
-        if links.isEmpty { linksStack.addArrangedSubview(label("none yet", size: 12, faint: true)) }
-        for g in links.reversed() {
-            let x = button("Edit…") { [weak self] in self?.onEditLinks?(g[0]) }
-            linksStack.addArrangedSubview(row([label(g.joined(separator: " ≡ "), size: 13), UIView(), x]))
+        // Links made before they had to start from one of your words (or whose word was
+        // removed): still listed so they can be edited or undone.
+        let mine = Set(userWords)
+        for g in links where !g.contains(where: mine.contains) {
+            let e = button("Edit…") { [weak self] in self?.onEditLinks?(g[0]) }
+            userStack.addArrangedSubview(row([label(g.joined(separator: " ≡ "), size: 13), UIView(), e]))
         }
         setNeedsLayout()
     }

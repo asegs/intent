@@ -724,6 +724,10 @@ if mode == "links" {
 }
 
 if mode == "mem" {
+    // MEMCTX=long: a long message before the swipes, so the KV cache fills up as on the phone.
+    let memContext = ProcessInfo.processInfo.environment["MEMCTX"] == "long"
+        ? String(repeating: "So I was thinking about what you said yesterday and honestly I think that ", count: 8)
+        : "I think that "
     // Private (dirty) memory after each stage, roughly what iOS counts against the limit.
     // The mmap'd model file is RssFile, not RssAnon.
     func anon() -> String {
@@ -741,7 +745,9 @@ if mode == "mem" {
     for w in ["hello", "keyboard", "something", "the", "because", "tomorrow"] {
         let (pts, ts) = synthTimed(w, g, &rng, noise: 0.3)
         let (_, inp) = engine.quickDecode(pts, times: ts, geometry: g, capitalize: false)
-        _ = engine.rerank(inp, before: "I think that ", capitalize: false)
+        if w == "hello" { print("  1st decode:", anon()) }
+        _ = engine.rerank(inp, before: memContext, capitalize: false)
+        if w == "hello" { print("  1st rerank:", anon()) }
     }
     print("after 6 swipes:", anon())
     // The tuning store at its cap: 1500 decisions with ~25 candidates each.

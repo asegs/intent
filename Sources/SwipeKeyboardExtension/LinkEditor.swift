@@ -1,12 +1,12 @@
 import UIKit
 
-/// A card over the settings panel listing the equivalents linked to one word: each can be
-/// removed (✕), and "Add an equivalent" types a new one in the bar. Like ConfirmOverlay it
+/// A card over the settings panel listing the words linked to one word: each, in a bordered
+/// chip, can be removed with its small ×, and "Add" types a new one in the bar. Like ConfirmOverlay it
 /// covers its host and swallows touches; tapping outside the card closes it.
 final class LinkEditor: UIView {
     private var onClose: (() -> Void)?
 
-    /// `group`: every equivalent linked to `word` (including it; just `[word]` if none yet).
+    /// `group`: every word linked to `word` (including it; just `[word]` if none yet).
     static func show(in host: UIView, dark: Bool, word: String, group: [String],
                      onRemove: @escaping (String) -> Void, onAdd: @escaping () -> Void) {
         host.subviews.compactMap { $0 as? LinkEditor }.forEach { $0.removeFromSuperview() }
@@ -21,30 +21,42 @@ final class LinkEditor: UIView {
 
         let title = UILabel()
         let others = group.filter { $0 != word }
-        title.text = others.isEmpty ? "Nothing linked to “\(word)” yet" : "Equivalent to “\(word)”:"
+        title.text = others.isEmpty ? "Nothing linked to “\(word)” yet" : "Linked to “\(word)”:"
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         title.textColor = ink
         title.numberOfLines = 0
 
         let list = UIStackView()
         list.axis = .vertical
-        list.spacing = 2
+        list.spacing = 6
+        list.alignment = .leading
         for w in others {
+            // A chip: the word and a small gray × inside one rounded border.
             let l = UILabel()
             l.text = w
             l.font = .systemFont(ofSize: 15)
             l.textColor = ink
+            l.lineBreakMode = .byTruncatingTail
             let x = UIButton(type: .system, primaryAction: UIAction { [weak o] _ in
                 o?.removeFromSuperview()
                 onRemove(w)
             })
-            x.setTitle("✕", for: .normal)
-            x.titleLabel?.font = .systemFont(ofSize: 17)
-            x.setTitleColor(.systemRed, for: .normal)
+            x.setTitle("×", for: .normal)
+            x.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+            x.setTitleColor(ink.withAlphaComponent(0.4), for: .normal)
             x.setContentHuggingPriority(.required, for: .horizontal)
-            let r = UIStackView(arrangedSubviews: [l, UIView(), x])
-            r.alignment = .center
-            list.addArrangedSubview(r)
+            x.setContentCompressionResistancePriority(.required, for: .horizontal)
+            x.widthAnchor.constraint(equalToConstant: 22).isActive = true
+            let chip = UIStackView(arrangedSubviews: [l, x])
+            chip.alignment = .center
+            chip.spacing = 4
+            chip.isLayoutMarginsRelativeArrangement = true
+            chip.layoutMargins = UIEdgeInsets(top: 3, left: 10, bottom: 3, right: 4)
+            chip.layer.borderWidth = 1
+            chip.layer.borderColor = ink.withAlphaComponent(0.25).cgColor
+            chip.layer.cornerRadius = 13
+            list.addArrangedSubview(chip)
+            chip.widthAnchor.constraint(lessThanOrEqualTo: list.widthAnchor).isActive = true
         }
         let scroll = UIScrollView()
         scroll.translatesAutoresizingMaskIntoConstraints = false
@@ -55,7 +67,7 @@ final class LinkEditor: UIView {
             o?.removeFromSuperview()
             onAdd()
         })
-        add.setTitle("＋ Add an equivalent", for: .normal)
+        add.setTitle("＋ Add", for: .normal)
         add.titleLabel?.font = .systemFont(ofSize: 17)
         let done = UIButton(type: .system, primaryAction: UIAction { [weak o] _ in o?.removeFromSuperview() })
         done.setTitle("Done", for: .normal)

@@ -94,6 +94,9 @@ public final class SwipeDecoder {
     private var geometry: KeyGeometry?
     private var templateReach: [Double] = []
     private var templates: [Int: [Pt]] = [:]
+    /// Resampled templates kept (~0.8 KB each). Rebuilding one costs about as much as scoring
+    /// it, so the cache barely helps (3.43 vs 3.47 ms a swipe with 8000 vs none) and stays small.
+    static let templateCap = 1000
 
     public init(lexicon: Lexicon) { self.lexicon = lexicon }
 
@@ -249,7 +252,7 @@ public final class SwipeDecoder {
             let tpl: [Pt]
             if let t = templates[c.idx] { tpl = t } else {
                 tpl = keyPts.count == 1 ? [Pt](repeating: keyPts[0], count: n) : Self.resample(keyPts, n)
-                if templates.count > 8000 { templates.removeAll(keepingCapacity: true) }
+                if templates.count > SwipeDecoder.templateCap { templates.removeAll(keepingCapacity: true) }
                 templates[c.idx] = tpl
             }
             let score = shapeScore(user: cut.user, template: tpl, letters: keyPts) - cut.cost

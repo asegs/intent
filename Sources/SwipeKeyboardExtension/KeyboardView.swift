@@ -146,6 +146,10 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
     private var swiping = false
     private var repeatTimer: Timer?
     private var barTouch: UITouch?
+    /// When a key touch last began or ended (touch timestamps).
+    private var lastKeyTime: TimeInterval = 0
+    /// Touches on the debug panel or info line this soon after a key are ignored.
+    static let strayTouchWindow: TimeInterval = 0.5
     private var barTimer: Timer?
     private var barLongPressed = false
     private var barStart: CGPoint = .zero
@@ -368,7 +372,8 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
 
     private func drawSearchBar(query: String, fg: UIColor) {
         let W = bounds.width
-        queryFrame = CGRect(x: 4, y: barTop + 4, width: queryPrompt == nil ? W * 0.34 : W - 8, height: Self.suggestionHeight - 8)
+        let boxW = queryPrompt == nil ? W * 0.34 : emojiResults.isEmpty ? W - 8 : W * 0.42
+        queryFrame = CGRect(x: 4, y: barTop + 4, width: boxW, height: Self.suggestionHeight - 8)
         fg.withAlphaComponent(0.1).setFill()
         UIBezierPath(roundedRect: queryFrame, cornerRadius: 8).fill()
         let left = NSMutableParagraphStyle()
@@ -378,6 +383,24 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
             (shown as NSString).draw(in: queryFrame.insetBy(dx: 8, dy: 7), withAttributes: [
                 .font: UIFont.systemFont(ofSize: 15), .foregroundColor: fg, .paragraphStyle: left,
             ])
+            // Word candidates (for linking), most common first, as many as fit; each shows
+            // its last word (a phrase's earlier words are already in the box).
+            let font = UIFont.systemFont(ofSize: 15)
+            var x = queryFrame.maxX + 2
+            for e in emojiResults {
+                let shown = String(e.split(separator: " ").last ?? Substring(e)) as NSString
+                let w = max(36, shown.size(withAttributes: [.font: font]).width + 16)
+                guard x + w <= W else { break }
+                let f = CGRect(x: x, y: barTop + 2, width: w, height: Self.suggestionHeight - 4)
+                let h = shown.size(withAttributes: [.font: font]).height
+                let c = NSMutableParagraphStyle()
+                c.alignment = .center
+                shown.draw(in: CGRect(x: f.minX, y: f.midY - h / 2, width: f.width, height: h), withAttributes: [
+                    .font: font, .foregroundColor: fg, .paragraphStyle: c,
+                ])
+                resultFrames.append(f)
+                x += w
+            }
             return
         }
         let shown = query.isEmpty ? "search emoji" : query + "▏"
@@ -487,6 +510,10 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
         for t in touches {
             let p = t.location(in: self)
             if p.y < keysTop {
+                // The debug panel and the info line sit right by the keys: a touch there just
+                // after typing is a stray keystroke, not a tap on them.
+                let nearKeys = p.y < barTop || (p.y >= barTop + Self.suggestionHeight && p.x < gearFrame.minX)
+                if nearKeys, t.timestamp - lastKeyTime < Self.strayTouchWindow { continue }
                 // Tap = pick a suggestion (on release); hold = offer to block that word.
                 barTouch = t
                 barStart = p
@@ -499,6 +526,7 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
                 }
                 continue
             }
+            lastKeyTime = t.timestamp
             // Fast typists overlap touches: commit the previous one as a tap.
             if activeTouch != nil { finish(commit: true) }
             activeTouch = t
@@ -606,6 +634,7 @@ final class KeyboardView: UIView, UIInputViewAudioFeedback {
             }
         }
         guard let t = activeTouch, touches.contains(t) else { return }
+        lastKeyTime = t.timestamp
         points.append(t.location(in: self))
         times.append(t.timestamp)
         finish(commit: true)

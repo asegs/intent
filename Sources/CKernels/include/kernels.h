@@ -14,16 +14,21 @@ void rmsnorm(float *out, const float *x, const float *weight, int dim, float eps
 /// Non-interleaved (rotate_half) RoPE applied in place to `nHeads` heads of `headDim`.
 void rope_apply(float *v, int nHeads, int headDim, int pos, float theta);
 
+/// Write n floats into the (half-precision) KV cache at `dst`.
+void kv_store(void *dst, const float *src, int n);
+
 /// Causal attention for a single query head against `seqLen` cached positions.
-/// k/v cache rows have stride `rowStride` floats; the head's slice starts at `kvOffset`.
-/// `scratch` must hold seqLen floats.
-void attend_head(float *out, const float *q, const float *kCache, const float *vCache,
+/// k/v cache rows (half precision) have stride `rowStride` elements; the head's slice
+/// starts at `kvOffset`. `scratch` must hold seqLen floats.
+void attend_head(float *out, const float *q, const void *kCache, const void *vCache,
                  int seqLen, int rowStride, int kvOffset, int headDim, float *scratch);
 
-/// gate[i] = silu(gate[i]) * up[i]
-void attend_head_idx(float *out, const float *q, const float *kCache, const float *vCache,
+/// Attention over cache positions [0, prefixLen) plus the slots listed in `extra`.
+void attend_head_idx(float *out, const float *q, const void *kCache, const void *vCache,
                      int prefixLen, const int *extra, int nExtra,
                      int rowStride, int kvOffset, int headDim, float *scratch);
+
+/// gate[i] = silu(gate[i]) * up[i]
 void silu_mul(float *gate, const float *up, int n);
 
 /// a[i] += b[i]

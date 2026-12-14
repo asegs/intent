@@ -74,10 +74,11 @@ it offers next-word predictions, both ranked with the LLM.
 - **Words.** A word you tap out that isn't in the dictionary is added the second time you
   type it, or the first time if you tap "＋ word". Tapping another suggestion boosts that
   word's frequency.
-- **Linked words.** Equivalents: words or phrases that mean the same to you (OK ≡ ok, gonna ≡ going to,
-  brb ≡ be right back) are scored by
-  the LLM together (summed probability) and share their best frequency and personal
-  counts. The keyboard still types what you swiped.
+- **Linked words.** One of your words can be linked (Link… in settings) to dictionary words
+  or phrases that mean the same (brb ≡ be right back); the bar offers the most common
+  words as you type one. Linked words are scored by the LLM together (summed probability)
+  and share their best frequency and personal counts. The keyboard still types what you
+  swiped.
 
 ## Keyboard features
 
@@ -126,8 +127,9 @@ Run `tools/symbolize.py archive` after each release build, then `tools/symbolize
 iOS kills a keyboard extension that uses too much memory; Apple doesn't document the
 limit, and it's roughly 50–120 MB. The model, word list and tokenizer (`model.bin`,
 `lexicon.bin`, `tokenizer.bin`) are all mapped read-only from disk. Those pages are clean
-and file-backed, so iOS doesn't count them. What does count is about 16 MB after a few
-swipes (on Linux): mostly the KV cache, cached word shapes and scoring caches.
+and file-backed, so iOS doesn't count them. What does count is about 8 MB after a few
+swipes with a long message (on Linux): mostly the KV cache, which is half precision
+(up to 6 MB), plus a small cache of word shapes and scoring caches.
 
 ## Layout
 

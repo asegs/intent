@@ -5,7 +5,7 @@ import PackageDescription
 let package = Package(
     name: "Harness",
     targets: [
-        .target(name: "CKernels", cSettings: [.unsafeFlags(["-O3", "-fno-math-errno", "-fassociative-math", "-fno-signed-zeros", "-fno-trapping-math"])]),
+        .target(name: "CKernels", cSettings: [.unsafeFlags(["-O3", "-fno-math-errno", "-fassociative-math", "-fno-signed-zeros", "-fno-trapping-math", "-mf16c", "-mavx2", "-mfma"])]),
         .target(name: "KeyboardCore", dependencies: ["CKernels"]),
         .executableTarget(name: "corecheck", dependencies: ["KeyboardCore"]),
     ],

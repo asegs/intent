@@ -169,7 +169,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         heightConstraint?.isActive = false
         heightConstraint?.isActive = true
         view.setNeedsLayout()
-        if !kb.debugShown { kb.info = "debug panel: iOS kept the keyboard short (\(Int(got)) of \(Int(want)) pt) · tap this line twice to retry" }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -987,7 +986,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             self.log.append(["e": "delword", "word": w])
             self.kb.settingsPanel.set(userWords: self.settings.userWords, links: self.settings.links)
         }
-        p.onStartLink = { [weak self] in self?.startLink(nil) }
         p.onEditLinks = { [weak self] w in self?.editLinks(w) }
         p.onUnblock = { [weak self] w in
             guard let self else { return }
@@ -1035,7 +1033,6 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             kb.settingsPanel.set(boosts: settings.boosts)
             kb.settingsPanel.set(blocked: settings.blocked)
             kb.settingsPanel.set(userWords: settings.userWords, links: settings.links)
-            kb.settingsPanel.set(links: settings.links)
             kb.settingsPanel.set(personal: personalStatus)
         }
         kb.showingSettings = show
@@ -1060,12 +1057,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
 
     // MARK: Linking words
 
-    /// Typing the words to link (in the bar, like emoji search): the first word (nil until
-    /// entered, or given by the link card), then its equivalent.
-    private struct Linking { var first: String? }
+    /// Typing a word to link to `first` (in the bar, like emoji search). It has to be a
+    /// dictionary word (or one of the user's), a phrase of them, or a word already linked to
+    /// something; the bar offers the most common words starting with what's typed.
+    private struct Linking { var first: String }
     private var linking: Linking?
 
-    /// The card listing `word`'s equivalents, over the settings panel (opened if needed).
+    /// The card listing what's linked to `word`, over the settings panel (opened if needed).
     private func editLinks(_ word: String) {
         if !kb.showingSettings { toggleSettings(true) }
         LinkEditor.show(in: kb.settingsPanel, dark: kb.settingsPanel.dark, word: word, group: settings.group(of: word),
@@ -1080,30 +1078,28 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
                         onAdd: { [weak self] in self?.startLink(word) })
     }
 
-    /// After links change: hand them to the engine and refresh the settings lists.
+    /// After links change: hand them to the engine and refresh the settings list.
     private func linksChanged() {
         engine?.links = SwipeEngine.linkIndex(settings.links)
-        kb.settingsPanel.set(links: settings.links)
         kb.settingsPanel.set(userWords: settings.userWords, links: settings.links)
     }
 
-    private func startLink(_ word: String?) {
+    private func startLink(_ word: String) {
         toggleSettings(false)
         linking = Linking(first: word)
-        kb.queryPrompt = word.map { "\($0) ≡ " } ?? "link: "
+        kb.queryPrompt = "\(word) ≡ "
         kb.emojiSearchQuery = ""
         kb.emojiResults = []
         kb.layer_ = .letters
         kb.shift = .off
-        kb.info = word == nil ? "type a word or phrase, then return · tap the box to cancel"
-                              : "type an equivalent of “\(word!)”, then return · tap the box to go back"
+        kb.info = "type a word to link to “\(word)” · tap the box to go back"
     }
 
-    /// Leave link typing: back to the word's card if there was a word.
+    /// Leave link typing, back to the word's card.
     private func cancelLink() {
         let back = linking?.first
         endLink()
-        if let back { editLinks(back) } else { kb.info = "linking cancelled" }
+        if let back { editLinks(back) }
     }
 
     private func endLink() {
@@ -1113,6 +1109,58 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
         kb.emojiResults = []
         kb.layer_ = .letters
         updateAutoShift()
+    }
+
+    /// Words already in some link group (they can be linked again even if not in the dictionary).
+    private var linkedWords: [String] { settings.links.flatMap { $0 } }
+
+    /// Whether `w` can be linked: every word of it is in the lexicon, or it's already linked.
+    private func linkable(_ w: String) -> Bool {
+        let lw = w.lowercased()
+        if linkedWords.contains(where: { $0.lowercased() == lw }) { return true }
+        guard let lex = engine?.lexicon else { return true }   // still loading: don't block
+        return w.split(separator: " ").allSatisfy { lex.index(of: String($0)) != nil }
+    }
+
+    /// Up to 10 candidates completing the last word typed, most common first.
+    private func linkCandidates(_ text: String) -> [String] {
+        guard let link = linking, let lex = engine?.lexicon else { return [] }
+        let lead = text.hasSuffix(" ") ? text : text.split(separator: " ").dropLast().map { $0 + " " }.joined()
+        let last = text.hasSuffix(" ") ? "" : String(text.split(separator: " ").last ?? "")
+        guard !last.isEmpty else { return [] }
+        let taken = Set(settings.group(of: link.first).map { $0.lowercased() })
+        var out: [String] = []
+        var seen = Set<String>()
+        func add(_ w: String) {
+            let full = lead + w
+            let k = full.lowercased()
+            guard out.count < 10, !taken.contains(k), seen.insert(k).inserted else { return }
+            out.append(full)
+        }
+        if lead.isEmpty {
+            for w in linkedWords where w.lowercased().hasPrefix(last.lowercased()) { add(w) }
+        }
+        for i in lex.completions(of: last, limit: 16) where !lex.isOffensive(i) { add(lex.word(i)) }
+        return out
+    }
+
+    /// Link `w` to the word being linked, if it's allowed.
+    private func commitLink(_ w: String) {
+        guard let link = linking else { return }
+        let first = link.first
+        guard w.lowercased() != first.lowercased(), !settings.group(of: first).contains(w) else {
+            kb.info = "“\(w)” is already linked to “\(first)”"; return
+        }
+        guard linkable(w) else {
+            kb.info = "“\(w)” isn't in the dictionary: pick a word from the bar"; return
+        }
+        settings.link(first, w)
+        log.append(["e": "link", "words": [first, w]])
+        endLink()
+        refreshSuggestions()
+        editLinks(first)
+        linksChanged()
+        kb.info = "linked “\(first)” ≡ “\(w)”"
     }
 
     private func handleLinkKey(_ key: KeyKind, text: String) {
@@ -1131,25 +1179,13 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
             return
         case .returnKey:
             let w = t.trimmingCharacters(in: .whitespaces)
-            guard !w.isEmpty, let link = linking else { return }
-            guard let first = link.first else {
-                linking = Linking(first: w)
-                kb.queryPrompt = "\(w) ≡ "
-                kb.emojiSearchQuery = ""
-                kb.info = "now type an equivalent of “\(w)”, then return"
-                return
-            }
-            guard w != first else { kb.info = "that's the same word: type a different one"; return }
-            settings.link(first, w)
-            log.append(["e": "link", "words": [first, w]])
-            endLink()
-            refreshSuggestions()
-            editLinks(first)
-            linksChanged()
-            kb.info = "linked “\(first)” ≡ “\(w)”"
+            guard !w.isEmpty else { return }
+            // As typed if it's a word; otherwise the top candidate (like emoji search).
+            if linkable(w) { commitLink(w) } else if let c = kb.emojiResults.first { commitLink(c) } else { commitLink(w) }
             return
         }
         kb.emojiSearchQuery = t
+        kb.emojiResults = linkCandidates(t)
     }
 
     // MARK: Emoji search
@@ -1171,6 +1207,7 @@ final class KeyboardViewController: UIInputViewController, KeyboardViewDelegate 
     }
 
     func keyboardView(_ v: KeyboardView, didPickSearchResult emoji: String) {
+        if linking != nil { commitLink(emoji); return }
         EmojiPanel.remember(emoji)
         kb.emojiSearchQuery = nil
         kb.emojiResults = []

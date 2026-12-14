@@ -57,14 +57,24 @@ void rope_apply(float *v, int nHeads, int headDim, int pos, float theta) {
     }
 }
 
-void attend_head(float *out, const float *q, const float *kCache, const float *vCache,
+// The KV cache is half precision: it is most of the memory the model dirties (30 layers x 256
+// positions x 192 x 2), and halving it costs nothing measurable in accuracy or speed.
+typedef _Float16 kv_t;
+
+void kv_store(void *dst, const float *src, int n) {
+    kv_t *d = (kv_t *)dst;
+    for (int i = 0; i < n; i++) d[i] = (kv_t)src[i];
+}
+
+void attend_head(float *out, const float *q, const void *kCache, const void *vCache,
                  int seqLen, int rowStride, int kvOffset, int headDim, float *scratch) {
+    const kv_t *kc = (const kv_t *)kCache, *vc = (const kv_t *)vCache;
     float scale = 1.0f / sqrtf((float)headDim);
     float mx = -INFINITY;
     for (int t = 0; t < seqLen; t++) {
-        const float *k = kCache + (long)t * rowStride + kvOffset;
+        const kv_t *k = kc + (long)t * rowStride + kvOffset;
         float d = 0.f;
-        for (int i = 0; i < headDim; i++) d += q[i] * k[i];
+        for (int i = 0; i < headDim; i++) d += q[i] * (float)k[i];
         d *= scale;
         scratch[t] = d;
         if (d > mx) mx = d;
@@ -76,24 +86,25 @@ void attend_head(float *out, const float *q, const float *kCache, const float *v
     }
     for (int i = 0; i < headDim; i++) out[i] = 0.f;
     for (int t = 0; t < seqLen; t++) {
-        const float *v = vCache + (long)t * rowStride + kvOffset;
+        const kv_t *v = vc + (long)t * rowStride + kvOffset;
         float p = scratch[t] / sum;
-        for (int i = 0; i < headDim; i++) out[i] += p * v[i];
+        for (int i = 0; i < headDim; i++) out[i] += p * (float)v[i];
     }
 }
 
 /// Attention over cache positions [0, prefixLen) plus the listed extra positions (tree decoding).
-void attend_head_idx(float *out, const float *q, const float *kCache, const float *vCache,
+void attend_head_idx(float *out, const float *q, const void *kCache, const void *vCache,
                      int prefixLen, const int *extra, int nExtra,
                      int rowStride, int kvOffset, int headDim, float *scratch) {
+    const kv_t *kc = (const kv_t *)kCache, *vc = (const kv_t *)vCache;
     float scale = 1.0f / sqrtf((float)headDim);
     float mx = -INFINITY;
     int n = prefixLen + nExtra;
     for (int j = 0; j < n; j++) {
         int t = j < prefixLen ? j : extra[j - prefixLen];
-        const float *k = kCache + (long)t * rowStride + kvOffset;
+        const kv_t *k = kc + (long)t * rowStride + kvOffset;
         float d = 0.f;
-        for (int i = 0; i < headDim; i++) d += q[i] * k[i];
+        for (int i = 0; i < headDim; i++) d += q[i] * (float)k[i];
         d *= scale;
         scratch[j] = d;
         if (d > mx) mx = d;
@@ -106,9 +117,9 @@ void attend_head_idx(float *out, const float *q, const float *kCache, const floa
     for (int i = 0; i < headDim; i++) out[i] = 0.f;
     for (int j = 0; j < n; j++) {
         int t = j < prefixLen ? j : extra[j - prefixLen];
-        const float *v = vCache + (long)t * rowStride + kvOffset;
+        const kv_t *v = vc + (long)t * rowStride + kvOffset;
         float p = scratch[j] / sum;
-        for (int i = 0; i < headDim; i++) out[i] += p * v[i];
+        for (int i = 0; i < headDim; i++) out[i] += p * (float)v[i];
     }
 }
 
